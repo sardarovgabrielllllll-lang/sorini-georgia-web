@@ -1,11 +1,19 @@
 <?php
 session_start();
 
+$user = null;
+if (!empty($_SESSION['user_id'])) {
+  $user = [
+    'id' => $_SESSION['user_id'],
+    'name' => $_SESSION['user_name'] ?? 'User'
+  ];
+}
+
 $cartCount = 0;
 if (!empty($_SESSION['cart'])) {
-    foreach ($_SESSION['cart'] as $item) {
-        $cartCount += $item['qty'];
-    }
+  foreach ($_SESSION['cart'] as $item) {
+    $cartCount += $item['qty'];
+  }
 }
 ?>
 <!DOCTYPE html>
@@ -21,7 +29,8 @@ if (!empty($_SESSION['cart'])) {
 
   <title>Sorini Georgia</title>
 
-  <link rel="stylesheet" type="text/css" href="https://cdnjs.cloudflare.com/ajax/libs/OwlCarousel2/2.1.3/assets/owl.carousel.min.css" />
+  <link rel="stylesheet" type="text/css"
+    href="https://cdnjs.cloudflare.com/ajax/libs/OwlCarousel2/2.1.3/assets/owl.carousel.min.css" />
   <link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
   <link rel="stylesheet" type="text/css" href="css/bootstrap.css" />
   <link href="https://fonts.googleapis.com/css?family=Dosis:400,500|Poppins:400,700&display=swap" rel="stylesheet">
@@ -58,8 +67,20 @@ if (!empty($_SESSION['cart'])) {
                   <a class="nav-link" href="contact.php">დაგვიკავშირდით</a>
                 </li>
                 <li class="nav-item">
-                  <a class="nav-link" href="account.php">
+                  <a class="nav-link d-flex flex-column align-items-center" href="account.php"
+                    style="line-height: 1.1; padding-top: 5px;">
                     <span class="material-icons">account_circle</span>
+                    <?php if (!empty($user['name'])): ?>
+                      <span
+                        style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                        <?= htmlspecialchars($user['name'], ENT_QUOTES, 'UTF-8') ?>
+                      </span>
+                    <?php else: ?>
+                      <span
+                        style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                        guest
+                      </span>
+                    <?php endif; ?>
                   </a>
                 </li>
                 <li class="nav-item">
@@ -86,13 +107,14 @@ if (!empty($_SESSION['cart'])) {
   <section class="contact_section layout_padding">
     <h2 class="custom_heading text-center">კონტაქტი</h2>
     <div class="container mt-5 pt-5">
-      <form action="">
-        <div><input type="text" placeholder="სახელი"></div>
-        <div><input type="email" placeholder="ელექტრონული მისამართი"></div>
-        <div><input type="text" placeholder="ტელეფონის ნომერი"></div>
-        <div><input type="text" class="message-box" placeholder="წერილი"></div>
+      <form action="mailer_for_messages.php" method="POST">
+        <div><input type="text" name="name" placeholder="სახელი"></div>
+        <div><input type="email" name="email" placeholder="ელექტრონული მისამართი"></div>
+        <div><input type="text" name="phone" placeholder="ტელეფონის ნომერი"></div>
+        <div><input type="text" name="message" placeholder="წერილი"></div>
+
         <div class="d-flex justify-content-center mt-5 pt-5">
-          <button>გაგზავნა</button>
+          <button type="submit">გაგზავნა</button>
         </div>
       </form>
     </div>
@@ -101,22 +123,29 @@ if (!empty($_SESSION['cart'])) {
   <section class="info_section">
     <div class="container">
       <div class="info_items">
-        <a href="">
+        <a href="https://www.google.com/maps/place/Sorini+Georgia/@41.7247553,44.7701345,18.5z/data=!4m6!3m5!1s0x404473b025e7af4d:0x6bde22d14842b0cc!8m2!3d41.7246019!4d44.7715!16s%2Fg%2F11vpl7tjd0?entry=ttu&g_ep=EgoyMDI2MTAxOS4wIKXMDSoASAFQAw%3D%3D"
+          target="_blank" rel="noopener noreferrer">
           <div class="item">
             <div class="img-box box-1"></div>
-            <div class="detail-box"><p>Pekini Avenue 25</p></div>
+            <div class="detail-box">
+              <p>Pekini Avenue 25</p>
+            </div>
           </div>
         </a>
-        <a href="">
+        <a href="tel:+995592780066">
           <div class="item">
             <div class="img-box box-2"></div>
-            <div class="detail-box"><p>+995 592 78 00 66</p></div>
+            <div class="detail-box">
+              <p>+995 592 78 00 66</p>
+            </div>
           </div>
         </a>
         <a href="">
           <div class="item">
             <div class="img-box box-3"></div>
-            <div class="detail-box"><p>demo@gmail.com</p></div>
+            <div class="detail-box">
+              <p>georgiasorini@gmail.com</p>
+            </div>
           </div>
         </a>
       </div>

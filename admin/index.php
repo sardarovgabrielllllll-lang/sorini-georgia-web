@@ -2,12 +2,12 @@
 session_start();
 include '../db.php';
 
-$correctPassword = "gabo";
+$correctPasswordHash = '$2a$13$ifH.riQ9nNCnZ./jIjop5uwWMrzIoot3FPhz1NZV8ItUci.ler2zi';
 $msg = '';
 
 /* ── Auth ── */
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['pass'])) {
-    if ($_POST['pass'] === $correctPassword) {
+    if (password_verify($_POST['pass'], $correctPasswordHash)){
         $_SESSION['admin'] = true;
         header("Location: " . $_SERVER['PHP_SELF']);
         exit;
@@ -55,9 +55,8 @@ $orders = [];
 if (isset($_SESSION['admin'])) {
     $res = $conn->query(
         "SELECT o.id, o.status, o.total, o.created_at,
-                o.ship_name,  o.ship_phone,  o.ship_street, o.ship_city, o.ship_zip, o.notes,
-                u.name AS u_name, u.email, u.phone AS u_phone,
-                u.street AS u_street, u.city AS u_city, u.zip AS u_zip
+                o.ship_name, o.ship_phone, o.ship_street, o.ship_city, o.ship_zip, o.notes, o.delivery_type,
+                u.name AS u_name, u.email, u.phone AS u_phone
          FROM orders o
          JOIN users u ON u.id = o.user_id
          ORDER BY o.created_at DESC"
@@ -67,9 +66,6 @@ if (isset($_SESSION['admin'])) {
             /* prefer shipping snapshot; fall back to user profile */
             $row['display_name']   = $row['ship_name']   ?: $row['u_name'];
             $row['display_phone']  = $row['ship_phone']  ?: $row['u_phone'];
-            $row['display_street'] = $row['ship_street'] ?: $row['u_street'];
-            $row['display_city']   = $row['ship_city']   ?: $row['u_city'];
-            $row['display_zip']    = $row['ship_zip']    ?: $row['u_zip'];
 
             /* fetch items */
             $oid   = (int)$row['id'];
@@ -562,14 +558,18 @@ $statusLabels = [
 
             <!-- delivery address -->
             <div class="detail-section">
+              <h4>მიღების მეთოდი</h4>
+              <p><?= $o['delivery_type'] === 'pickup' ? 'თავად წაღება — პეკინის გამზირი 25' : 'მიტანა' ?></p>
+              <?php if ($o['delivery_type'] !== 'pickup'): ?>
               <h4>მიწოდების მისამართი</h4>
               <p>
-                <?= htmlspecialchars($o['display_street'] ?? '—') ?><br>
-                <?= htmlspecialchars($o['display_city']   ?? '') ?>
-                <?php if ($o['display_zip']): ?>
-                  &nbsp;<?= htmlspecialchars($o['display_zip']) ?>
+                <?= htmlspecialchars($o['ship_street'] ?? '—') ?><br>
+                <?= htmlspecialchars($o['ship_city']   ?? '') ?>
+                <?php if (($o['ship_zip'] ?? '') !== ''): ?>
+                  &nbsp;<?= htmlspecialchars($o['ship_zip']) ?>
                 <?php endif; ?>
               </p>
+              <?php endif; ?>
               <?php if (!empty($o['notes'])): ?>
                 <div class="notes-box"><?= htmlspecialchars($o['notes']) ?></div>
               <?php endif; ?>

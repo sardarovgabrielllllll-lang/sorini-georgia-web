@@ -2,14 +2,119 @@
 session_start();
 include 'db.php';
 
+// Verify.ge API Key - ჩასვით თქვენი Verify.ge API გასაღები აქ
+if (!defined('VERIFY_GE_API_KEY')) {
+    define('VERIFY_GE_API_KEY', 'otps_gN6ZEfSRj0gPW2DGbsiZyvvKJBw2wvzG');
+}
+
 $error   = '';
 $success = '';
 
 /* ── Logout ── */
 if (isset($_GET['action']) && $_GET['action'] === 'logout') {
-    unset($_SESSION['user_id'], $_SESSION['user_name']);
+    unset($_SESSION['user_id'], $_SESSION['user_name'], $_SESSION['phone_verified']);
     header('Location: account.php');
     exit;
+}
+
+/* ── OTP Backend AJAX Proxy (Verify.ge) ── */
+if (isset($_GET['action'])) {
+    if ($_GET['action'] === 'otp_send' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        header('Content-Type: application/json; charset=utf-8');
+        $raw = file_get_contents('php://input');
+        $data = json_decode($raw, true) ?? [];
+        $phone = trim($data['phoneNumber'] ?? '');
+
+        if (!$phone) {
+            echo json_encode(['success' => false, 'error' => 'ტელეფონის ნომერი სავალდებულოა']);
+            exit;
+        }
+
+        $apiKey = defined('VERIFY_GE_API_KEY') ? VERIFY_GE_API_KEY : 'your_api_key_here';
+
+        $ch = curl_init('https://api.verify.ge/api/v1/otp/send');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $apiKey,
+                'X-API-Key: ' . $apiKey
+            ],
+            CURLOPT_POSTFIELDS => json_encode([
+                'phoneNumber' => $phone,
+                'channel' => 'SMS',
+                'length' => 6,
+                'ttl' => 300
+            ]),
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_SSL_VERIFYPEER => false
+        ]);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($curlErr) {
+            echo json_encode(['success' => false, 'error' => 'სერვერთან კავშირის შეცდომა: ' . $curlErr]);
+            exit;
+        }
+
+        http_response_code($httpCode ?: 200);
+        echo $response;
+        exit;
+    }
+
+    if ($_GET['action'] === 'otp_verify' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        header('Content-Type: application/json; charset=utf-8');
+        $raw = file_get_contents('php://input');
+        $data = json_decode($raw, true) ?? [];
+        $requestId = trim($data['requestId'] ?? '');
+        $otpCode = trim($data['code'] ?? $data['otpCode'] ?? '');
+
+        if (!$requestId || !$otpCode) {
+            echo json_encode(['success' => false, 'error' => 'კოდი და requestId სავალდებულოა']);
+            exit;
+        }
+
+        $apiKey = defined('VERIFY_GE_API_KEY') ? VERIFY_GE_API_KEY : 'your_api_key_here';
+
+        $ch = curl_init('https://api.verify.ge/api/v1/otp/verify');
+        curl_setopt_array($ch, [
+            CURLOPT_POST => true,
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_HTTPHEADER => [
+                'Content-Type: application/json',
+                'Authorization: Bearer ' . $apiKey,
+                'X-API-Key: ' . $apiKey
+            ],
+            CURLOPT_POSTFIELDS => json_encode([
+                'requestId' => $requestId,
+                'code' => $otpCode,
+                'otpCode' => $otpCode
+            ]),
+            CURLOPT_TIMEOUT => 15,
+            CURLOPT_SSL_VERIFYPEER => false
+        ]);
+        $response = curl_exec($ch);
+        $httpCode = curl_getinfo($ch, CURLINFO_HTTP_CODE);
+        $curlErr = curl_error($ch);
+        curl_close($ch);
+
+        if ($curlErr) {
+            echo json_encode(['success' => false, 'error' => 'სერვერთან კავშირის შეცდომა: ' . $curlErr]);
+            exit;
+        }
+
+        $resData = json_decode($response, true);
+        if ($httpCode === 200 && (!empty($resData['success']) || !empty($resData['data']['verified']))) {
+            $_SESSION['phone_verified'] = true;
+        }
+
+        http_response_code($httpCode ?: 200);
+        echo $response;
+        exit;
+    }
 }
 
 /* ── Handle POST ── */
@@ -20,9 +125,8 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $name    = trim($_POST['name']    ?? '');
         $email   = trim($_POST['email']   ?? '');
         $phone   = trim($_POST['phone']   ?? '');
-        $street  = trim($_POST['street']  ?? '');
-        $city    = trim($_POST['city']    ?? '');
-        $zip     = trim($_POST['zip']     ?? '');
+        $otp_code = $_POST['otp_code']    ?? '';
+        $phone_verified = !empty($_POST['phone_verified']) || !empty($_SESSION['phone_verified']);
         $pass    = $_POST['password']     ?? '';
         $confirm = $_POST['confirm_pass'] ?? '';
 
@@ -44,10 +148,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             } else {
                 $hash = password_hash($pass, PASSWORD_DEFAULT);
                 $ins  = $conn->prepare(
-                    "INSERT INTO users (name, email, phone, street, city, zip, password_hash)
-                     VALUES (?, ?, ?, ?, ?, ?, ?)"
+                    "INSERT INTO users (name, email, phone, password_hash)
+                     VALUES (?, ?, ?, ?)"
                 );
-                $ins->bind_param("sssssss", $name, $email, $phone, $street, $city, $zip, $hash);
+                $ins->bind_param("ssss", $name, $email, $phone, $hash);
                 if ($ins->execute()) {
                     $success = 'რეგისტრაცია წარმატებით დასრულდა! შეგიძლიათ შეხვიდეთ.';
                 } else {
@@ -86,15 +190,15 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['update_profile']) && isset($_SESSION['user_id'])) {
         $name   = trim($_POST['name']   ?? '');
         $phone  = trim($_POST['phone']  ?? '');
-        $street = trim($_POST['street'] ?? '');
-        $city   = trim($_POST['city']   ?? '');
-        $zip    = trim($_POST['zip']    ?? '');
+
+
+
         $uid    = (int)$_SESSION['user_id'];
 
         $stmt = $conn->prepare(
-            "UPDATE users SET name=?, phone=?, street=?, city=?, zip=? WHERE id=?"
+            "UPDATE users SET name=?, phone=? WHERE id=?"
         );
-        $stmt->bind_param("sssssi", $name, $phone, $street, $city, $zip, $uid);
+        $stmt->bind_param("ssi", $name, $phone, $uid);
         if ($stmt->execute()) {
             $_SESSION['user_name'] = $name;
             $success = 'პროფილი განახლდა.';
@@ -110,7 +214,7 @@ $user   = null;
 $orders = [];
 if (isset($_SESSION['user_id'])) {
     $uid  = (int)$_SESSION['user_id'];
-    $stmt = $conn->prepare("SELECT id, name, email, phone, street, city, zip FROM users WHERE id=?");
+    $stmt = $conn->prepare("SELECT id, name, email, phone FROM users WHERE id=?");
     $stmt->bind_param("i", $uid);
     $stmt->execute();
     $res = $stmt->get_result();
@@ -156,11 +260,19 @@ $tab = $_GET['tab'] ?? 'login';
     body { background: #faf8f5; }
 
     /* ── page wrapper ── */
-    .account-wrapper {
-      max-width: 960px;
-      margin: 120px auto 60px;
-      padding: 0 24px;
-    }
+    body.sub_page {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+/* ── page wrapper ── */
+.account-wrapper {
+  flex: 1;
+  width: 100%;
+  max-width: 960px;
+  margin: 120px auto 60px;
+  padding: 0 24px;
+}
 
     .page-title {
       font-family: 'Playfair Display', serif;
@@ -246,6 +358,29 @@ $tab = $_GET['tab'] ?? 'login';
       margin-top: 8px;
     }
     .btn-primary-acc:hover { background: #4d2614; }
+
+    .btn-otp-action {
+      background: #69351b;
+      color: #fff;
+      border: none;
+      border-radius: 10px;
+      padding: 10px 16px;
+      font-size: .88rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: all .2s;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .btn-otp-action:hover { background: #4d2614; }
+    .btn-otp-action:disabled { background: #c2b5ab; cursor: not-allowed; opacity: .8; }
+    .btn-otp-action.verified { background: #166534; cursor: default; }
+    .otp-status-msg {
+      margin-top: 6px;
+      font-size: .82rem;
+      font-weight: 500;
+      line-height: 1.3;
+    }
 
     /* ── alerts ── */
     .acc-alert {
@@ -387,8 +522,17 @@ $tab = $_GET['tab'] ?? 'login';
               <li class="nav-item"><a class="nav-link" href="catalog.php">კატალოგი</a></li>
               <li class="nav-item"><a class="nav-link" href="contact.php">დაგვიკავშირდით</a></li>
               <li class="nav-item active">
-                <a class="nav-link" href="account.php">
+                <a class="nav-link d-flex flex-column align-items-center" href="account.php" style="line-height: 1.1; padding-top: 5px;">
                   <span class="material-icons">account_circle</span>
+                  <?php if (!empty($user['name'])): ?>
+                    <span style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                      <?= htmlspecialchars($user['name'], ENT_QUOTES, 'UTF-8') ?>
+                    </span>
+                  <?php else: ?>
+                    <span style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                      guest
+                    </span>
+                  <?php endif; ?>
                 </a>
               </li>
               <li class="nav-item">
@@ -442,20 +586,6 @@ $tab = $_GET['tab'] ?? 'login';
           <div class="acc-form-group">
             <label>ტელეფონი</label>
             <input type="tel" name="phone" value="<?= htmlspecialchars($user['phone'] ?? '') ?>">
-          </div>
-        </div>
-        <div class="acc-form-group">
-          <label>მისამართი (ქუჩა)</label>
-          <input type="text" name="street" value="<?= htmlspecialchars($user['street'] ?? '') ?>">
-        </div>
-        <div class="form-row-2">
-          <div class="acc-form-group">
-            <label>ქალაქი</label>
-            <input type="text" name="city" value="<?= htmlspecialchars($user['city'] ?? '') ?>">
-          </div>
-          <div class="acc-form-group">
-            <label>საფოსტო ინდექსი</label>
-            <input type="text" name="zip" value="<?= htmlspecialchars($user['zip'] ?? '') ?>">
           </div>
         </div>
         <button type="submit" name="update_profile" class="btn-primary-acc">შენახვა</button>
@@ -533,26 +663,21 @@ $tab = $_GET['tab'] ?? 'login';
             </div>
             <div class="acc-form-group">
               <label>ტელეფონი</label>
-              <input type="tel" name="phone">
+              <div style="display: flex; gap: 8px;">
+                <input type="tel" name="phone" id="phone_input" placeholder="5XXXXXXXX" required>
+                <button type="button" id="btn-otp" class="btn-otp-action" onclick="handleOtpFlow()">კოდის გაგზავნა</button>
+              </div>
+              <div id="otp-input-wrap" style="display: none; margin-top: 10px;">
+                <label style="font-size: .78rem; color: #666; margin-bottom: 4px;">SMS კოდი</label>
+                <input type="text" name="otp_code" id="otp_code_input" placeholder="6-ნიშნა კოდი" maxlength="6" autocomplete="one-time-code" style="letter-spacing: 3px; font-weight: 600;">
+              </div>
+              <div id="otp-status" class="otp-status-msg"></div>
+              <input type="hidden" name="phone_verified" id="phone_verified" value="0">
             </div>
           </div>
           <div class="acc-form-group">
             <label>ელ-ფოსტა *</label>
             <input type="email" name="email" autocomplete="email" required>
-          </div>
-          <div class="acc-form-group">
-            <label>მისამართი (ქუჩა)</label>
-            <input type="text" name="street">
-          </div>
-          <div class="form-row-2">
-            <div class="acc-form-group">
-              <label>ქალაქი</label>
-              <input type="text" name="city">
-            </div>
-            <div class="acc-form-group">
-              <label>საფოსტო ინდექსი</label>
-              <input type="text" name="zip">
-            </div>
           </div>
           <div class="form-row-2">
             <div class="acc-form-group">
@@ -576,9 +701,14 @@ $tab = $_GET['tab'] ?? 'login';
 <section class="info_section">
   <div class="container">
     <div class="info_items">
-      <a href=""><div class="item"><div class="img-box box-1"></div><div class="detail-box"><p>Pekini Avenue 25</p></div></div></a>
-      <a href=""><div class="item"><div class="img-box box-2"></div><div class="detail-box"><p>+995 592 78 00 66</p></div></div></a>
-      <a href=""><div class="item"><div class="img-box box-3"></div><div class="detail-box"><p>demo@gmail.com</p></div></div></a>
+      <a href="https://www.google.com/maps/place/Sorini+Georgia/@41.7247553,44.7701345,18.5z/data=!4m6!3m5!1s0x404473b025e7af4d:0x6bde22d14842b0cc!8m2!3d41.7246019!4d44.7715!16s%2Fg%2F11vpl7tjd0?entry=ttu&g_ep=EgoyMDI2MTAxOS4wIKXMDSoASAFQAw%3D%3D" target="_blank" rel="noopener noreferrer">
+          <div class="item">
+            <div class="img-box box-1"></div>
+            <div class="detail-box"><p>Pekini Avenue 25</p></div>
+          </div>
+        </a>
+      <a href="tel:+995592780066"><div class="item"><div class="img-box box-2"></div><div class="detail-box"><p>+995 592 78 00 66</p></div></div></a>
+      <a href=""><div class="item"><div class="img-box box-3"></div><div class="detail-box"><p>georgiasorini@gmail.com</p></div></div></a>
     </div>
   </div>
 </section>
@@ -592,6 +722,180 @@ function switchTab(name) {
   document.querySelectorAll('.acc-tab').forEach(function(t, i) {
     t.classList.toggle('active', (i === 0 && name === 'login') || (i === 1 && name === 'register'));
   });
+}
+
+function getErrorMessage(data, fallback) {
+  if (!data) return fallback;
+  let msg = '';
+  if (typeof data.error === 'string') msg = data.error;
+  else if (data.error && typeof data.error.message === 'string') msg = data.error.message;
+  else if (typeof data.message === 'string') msg = data.message;
+
+  if (msg) {
+    if (msg.includes('FREE tier can only send')) {
+      return 'უფასო ტარიფით კოდი იგზავნება მხოლოდ Verify.ge-ზე რეგისტრირებულ ნომერზე';
+    }
+    if (msg.includes('Invalid OTP')) {
+      return 'არასწორი SMS კოდი. სცადეთ ხელახლა.';
+    }
+    if (msg.includes('OTP request not found')) {
+      return 'მოთხოვნა ვერ მოიძებნა ან ვადა გაუვიდა.';
+    }
+    return msg;
+  }
+  return fallback;
+}
+
+let currentRequestId = '';
+let otpState = 'idle'; // 'idle' | 'sent' | 'verified'
+
+function formatGeorgianPhone(raw) {
+  let p = raw.replace(/[^\d+]/g, '');
+  if (p.startsWith('+995')) return p;
+  if (p.startsWith('995')) return '+' + p;
+  if (p.startsWith('5') && p.length === 9) return '+995' + p;
+  if (p.length === 9) return '+995' + p;
+  return p;
+}
+
+// When phone number is changed after sending, reset OTP state
+const phoneEl = document.getElementById('phone_input');
+if (phoneEl) {
+  phoneEl.addEventListener('input', function() {
+    if (otpState === 'sent') {
+      otpState = 'idle';
+      currentRequestId = '';
+      const btn = document.getElementById('btn-otp');
+      btn.textContent = 'კოდის გაგზავნა';
+      btn.disabled = false;
+      document.getElementById('otp-input-wrap').style.display = 'none';
+      const statusEl = document.getElementById('otp-status');
+      statusEl.textContent = '';
+    }
+  });
+}
+
+// When user writes the OTP code, ensure button text says "დადასტურება"
+const otpInputEl = document.getElementById('otp_code_input');
+if (otpInputEl) {
+  otpInputEl.addEventListener('input', function() {
+    if (otpState === 'sent') {
+      const btn = document.getElementById('btn-otp');
+      btn.textContent = 'დადასტურება';
+    }
+  });
+  otpInputEl.addEventListener('keydown', function(e) {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      handleOtpFlow();
+    }
+  });
+}
+
+async function handleOtpFlow() {
+  const phoneInput = document.getElementById('phone_input');
+  const otpWrap = document.getElementById('otp-input-wrap');
+  const otpCodeInput = document.getElementById('otp_code_input');
+  const otpBtn = document.getElementById('btn-otp');
+  const statusEl = document.getElementById('otp-status');
+
+  if (otpState === 'verified') return;
+
+  if (otpState === 'idle') {
+    let phone = phoneInput.value.trim();
+    if (!phone) {
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = 'გთხოვთ შეიყვანოთ ტელეფონის ნომერი';
+      phoneInput.focus();
+      return;
+    }
+
+    phone = formatGeorgianPhone(phone);
+    phoneInput.value = phone;
+
+    otpBtn.disabled = true;
+    otpBtn.textContent = 'იგზავნება...';
+    statusEl.style.color = '#666';
+    statusEl.textContent = 'კოდი იგზავნება...';
+
+    try {
+      const response = await fetch('account.php?action=otp_send', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phoneNumber: phone })
+      });
+      const data = await response.json();
+
+      if (response.ok && (data.success || data.data?.requestId || data.requestId)) {
+        currentRequestId = data.data?.requestId || data.requestId;
+        otpState = 'sent';
+        otpWrap.style.display = 'block';
+        otpBtn.disabled = false;
+        otpBtn.textContent = 'დადასტურება';
+        statusEl.style.color = '#16a34a';
+        statusEl.textContent = 'SMS კოდი გაგზავნილია. შეიყვანეთ კოდი.';
+        otpCodeInput.focus();
+      } else {
+        otpBtn.disabled = false;
+        otpBtn.textContent = 'კოდის გაგზავნა';
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = getErrorMessage(data, 'კოდის გაგზავნა ვერ მოხერხდა');
+      }
+    } catch (err) {
+      otpBtn.disabled = false;
+      otpBtn.textContent = 'კოდის გაგზავნა';
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = 'სერვერთან კავშირის შეცდომა';
+    }
+  } else if (otpState === 'sent') {
+    const code = otpCodeInput.value.trim();
+    if (!code) {
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = 'შეიყვანეთ მიღებული SMS კოდი';
+      otpCodeInput.focus();
+      return;
+    }
+
+    otpBtn.disabled = true;
+    otpBtn.textContent = 'მოწმდება...';
+    statusEl.style.color = '#666';
+    statusEl.textContent = 'კოდი მოწმდება...';
+
+    try {
+      const response = await fetch('account.php?action=otp_verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          requestId: currentRequestId,
+          code: code,
+          otpCode: code
+        })
+      });
+      const data = await response.json();
+
+      if (response.ok && (data.success === true || data.data?.verified === true)) {
+        otpState = 'verified';
+        otpBtn.disabled = true;
+        otpBtn.textContent = 'დადასტურებულია ✓';
+        otpBtn.classList.add('verified');
+        phoneInput.readOnly = true;
+        otpCodeInput.readOnly = true;
+        document.getElementById('phone_verified').value = '1';
+        statusEl.style.color = '#16a34a';
+        statusEl.textContent = 'ტელეფონის ნომერი წარმატებით დადასტურდა!';
+      } else {
+        otpBtn.disabled = false;
+        otpBtn.textContent = 'დადასტურება';
+        statusEl.style.color = '#dc2626';
+        statusEl.textContent = getErrorMessage(data, 'არასწორი ან ვადაგასული კოდი');
+      }
+    } catch (err) {
+      otpBtn.disabled = false;
+      otpBtn.textContent = 'დადასტურება';
+      statusEl.style.color = '#dc2626';
+      statusEl.textContent = 'სერვერთან კავშირის შეცდომა';
+    }
+  }
 }
 </script>
 </body>

@@ -61,7 +61,7 @@ body {
   width: 100%; /* add this too so it spans full width */
 }
 .about_section {
-    background-color: #f0dec7; /* light gray background */'
+    background-color: #f0dec7; /* light gray background 
     /* OR a gradient */
     /* background: linear-gradient(to right, #f5f5f5, #e0e0e0); */
 }

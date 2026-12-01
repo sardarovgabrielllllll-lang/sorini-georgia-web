@@ -26,6 +26,14 @@ foreach ($cart as $item) {
     $total += $item['price'] * $item['qty'];
 }
 
+$user = null;
+if (!empty($_SESSION['user_id'])) {
+    $user = [
+        'id'   => $_SESSION['user_id'],
+        'name' => $_SESSION['user_name'] ?? 'User'
+    ];
+}
+
 $cartCount = 0;
 foreach ($cart as $item) {
     $cartCount += $item['qty'];
@@ -325,8 +333,17 @@ foreach ($cart as $item) {
               <li class="nav-item"><a class="nav-link" href="catalog.php">კატალოგი</a></li>
               <li class="nav-item"><a class="nav-link" href="contact.php">დაგვიკავშირდით</a></li>
               <li class="nav-item">
-                <a class="nav-link" href="account.php">
+                <a class="nav-link d-flex flex-column align-items-center" href="account.php" style="line-height: 1.1; padding-top: 5px;">
                   <span class="material-icons">account_circle</span>
+                  <?php if (!empty($user['name'])): ?>
+                    <span style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                      <?= htmlspecialchars($user['name'], ENT_QUOTES, 'UTF-8') ?>
+                    </span>
+                  <?php else: ?>
+                    <span style="font-size: 0.72rem; max-width: 75px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px;">
+                      guest
+                    </span>
+                  <?php endif; ?>
                 </a>
               </li>
               <li class="nav-item">
@@ -429,7 +446,8 @@ foreach ($cart as $item) {
             <span>სულ</span>
             <span>₾<?= number_format($total, 2) ?></span>
           </div>
-          <button type="button" class="btn-checkout">გამოწერა</button>
+          <button type="button" class="btn-checkout"
+                  onclick="window.location='checkout.php'">გამოწერა</button>
         </div>
       </div>
     </form>
@@ -441,9 +459,14 @@ foreach ($cart as $item) {
 <section class="info_section">
   <div class="container">
     <div class="info_items">
-      <a href=""><div class="item"><div class="img-box box-1"></div><div class="detail-box"><p>Pekini Avenue 25</p></div></div></a>
-      <a href=""><div class="item"><div class="img-box box-2"></div><div class="detail-box"><p>+995 592 78 00 66</p></div></div></a>
-      <a href=""><div class="item"><div class="img-box box-3"></div><div class="detail-box"><p>demo@gmail.com</p></div></div></a>
+      <a href="https://www.google.com/maps/place/Sorini+Georgia/@41.7247553,44.7701345,18.5z/data=!4m6!3m5!1s0x404473b025e7af4d:0x6bde22d14842b0cc!8m2!3d41.7246019!4d44.7715!16s%2Fg%2F11vpl7tjd0?entry=ttu&g_ep=EgoyMDI2MTAxOS4wIKXMDSoASAFQAw%3D%3D" target="_blank" rel="noopener noreferrer">
+          <div class="item">
+            <div class="img-box box-1"></div>
+            <div class="detail-box"><p>Pekini Avenue 25</p></div>
+          </div>
+        </a>
+      <a href="tel:+995592780066"><div class="item"><div class="img-box box-2"></div><div class="detail-box"><p>+995 592 78 00 66</p></div></div></a>
+      <a href=""><div class="item"><div class="img-box box-3"></div><div class="detail-box"><p>georgiasorini@gmail.com</p></div></div></a>
     </div>
   </div>
 </section>
